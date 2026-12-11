@@ -1,6 +1,6 @@
 # Báo cáo Day 25: SRE cho dịch vụ LLM
 
-Họ tên: LuongDucAnh · MSSV: 2A202603931 · Máy đo (CPU, số lõi, OS, Python): Linux aarch64, 4 lõi, Python 3.12.16
+Họ tên: Lương Đức Anh · MSSV: 2A202603931 · Máy đo (CPU, số lõi, OS, Python): Linux aarch64, 4 lõi, Python 3.12.16
 
 Mọi số liệu dẫn kèm đường dẫn tệp trong `results/`.
 
