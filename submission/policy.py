@@ -20,7 +20,7 @@ import time
 CONFIG = {
     "primary_model": "main-large",
     "fallback_model": None,          # e.g. "fallback-small"; None = no fallback
-    "max_attempts": 1,               # total tries per model (1 = no retry)
+    "max_attempts": 3,               # total tries per model (1 = no retry)
     "request_timeout_s": 10.0,       # per provider call
     "max_inflight": 1000,            # gateway concurrency cap (C)
     "tenant_rate_per_s": 1000.0,     # token-bucket refill per tenant, requests/s (C)
@@ -37,15 +37,20 @@ def backoff_delay(attempt: int, retry_after_s: float | None, rng: random.Random)
     """Seconds to wait before retry number `attempt` (1 = first retry).
 
     `retry_after_s` is the provider's `retry-after` header when it sent a 429,
-    else None. TODO: exponential backoff with full jitter, honour retry-after,
-    and cap the delay so a retry never blows the TTFT SLO on its own.
+    else None. Exponential backoff with full jitter, honouring retry-after
+    up to a cap so a single retry doesn't blow the 800 ms TTFT SLO.
     """
-    return 0.0
+    base = 0.05
+    cap = 0.40
+    if retry_after_s is not None:
+        return min(max(0.0, retry_after_s), cap)
+    window = min(cap, base * (2 ** max(0, attempt - 1)))
+    return rng.uniform(0.0, window)
 
 
 def is_retryable(status: int) -> bool:
-    """Which provider statuses are worth retrying? TODO: decide and justify."""
-    return False
+    """Retry only transient rate-limit and 5xx server errors."""
+    return status == 429 or 500 <= status < 600
 
 
 # --------------------------------------------------------------------------
