@@ -19,7 +19,7 @@ import time
 # --------------------------------------------------------------------------
 CONFIG = {
     "primary_model": "main-large",
-    "fallback_model": None,          # e.g. "fallback-small"; None = no fallback
+    "fallback_model": "fallback-small", # e.g. "fallback-small"; None = no fallback
     "max_attempts": 3,               # total tries per model (1 = no retry)
     "request_timeout_s": 10.0,       # per provider call
     "max_inflight": 1000,            # gateway concurrency cap (C)
@@ -57,20 +57,51 @@ def is_retryable(status: int) -> bool:
 # B2 · Circuit breaker (one instance per model)
 # --------------------------------------------------------------------------
 class CircuitBreaker:
-    """TODO: closed -> open after N consecutive failures -> half-open after
-    `reset_s` (let one probe through) -> closed on success / open on failure.
-    The starter never opens, so every request keeps hammering a dead model."""
+    """Three-state circuit breaker: closed -> open -> half-open -> closed."""
 
     def __init__(self, failure_threshold: int, reset_s: float):
         self.failure_threshold = failure_threshold
         self.reset_s = reset_s
         self.state = "closed"
+        self._failures = 0
+        self._opened_at = 0.0
+        self._probe_in_flight = False
+        self._lock = threading.Lock()
 
     def allow(self) -> bool:
-        return True
+        with self._lock:
+            if self.state == "closed":
+                return True
+            if self.state == "open":
+                if now() - self._opened_at >= self.reset_s:
+                    self.state = "half-open"
+                    self._probe_in_flight = True
+                    return True
+                return False
+            # half-open: allow only one probe at a time
+            if not self._probe_in_flight:
+                self._probe_in_flight = True
+                return True
+            return False
 
     def record(self, success: bool) -> None:
-        pass
+        with self._lock:
+            if self.state == "half-open":
+                self._probe_in_flight = False
+                if success:
+                    self.state = "closed"
+                    self._failures = 0
+                else:
+                    self.state = "open"
+                    self._opened_at = now()
+            elif self.state == "closed":
+                if success:
+                    self._failures = 0
+                else:
+                    self._failures += 1
+                    if self._failures >= self.failure_threshold:
+                        self.state = "open"
+                        self._opened_at = now()
 
 
 # --------------------------------------------------------------------------
